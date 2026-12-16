@@ -24,7 +24,7 @@ Content-Type: application/json
 
 ### Загрузка аватара (JPG или PNG, до 5 МиБ)
 # @name uploadAvatar
-POST {{baseUrl}}/users/{{register.response.body.$.id}}/avatar
+POST {{baseUrl}}/users/avatar
 Authorization: Bearer {{login.response.body.$.token}}
 Content-Type: multipart/form-data; boundary=AvatarBoundary
 
@@ -40,4 +40,67 @@ GET http://localhost:4000{{uploadAvatar.response.body.$.avatar}}
 
 ### Проверка сохранённого аватара в профиле
 GET {{baseUrl}}/auth/status
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Список предложений для анонимного клиента (isFavorite всегда false)
+GET {{baseUrl}}/offers
+
+### Список предложений с избранным текущего пользователя
+GET {{baseUrl}}/offers
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Создание предложения (автор определяется по токену)
+# @name createOffer
+POST {{baseUrl}}/offers
+Authorization: Bearer {{login.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "title": "Cozy apartment in Paris",
+  "description": "A comfortable apartment close to the city centre.",
+  "publicationDate": "2026-12-16T00:00:00.000Z",
+  "city": "Paris",
+  "previewImage": "https://example.com/preview.jpg",
+  "images": [
+    "https://example.com/1.jpg", "https://example.com/2.jpg",
+    "https://example.com/3.jpg", "https://example.com/4.jpg",
+    "https://example.com/5.jpg", "https://example.com/6.jpg"
+  ],
+  "isPremium": true,
+  "housingType": "apartment",
+  "rooms": 2,
+  "guests": 3,
+  "price": 200,
+  "amenities": ["Fridge", "Towels"],
+  "coordinates": {"latitude": 48.85661, "longitude": 2.351499}
+}
+
+### Изменение своего предложения
+PATCH {{baseUrl}}/offers/{{createOffer.response.body.$.id}}
+Authorization: Bearer {{login.response.body.$.token}}
+Content-Type: application/json
+
+{"price": 250}
+
+### Добавление комментария (автор определяется по токену)
+POST {{baseUrl}}/offers/{{createOffer.response.body.$.id}}/comments
+Authorization: Bearer {{login.response.body.$.token}}
+Content-Type: application/json
+
+{"text": "Great location and a comfortable stay!", "rating": 5}
+
+### Добавление в избранное текущего пользователя
+PUT {{baseUrl}}/favorites/{{createOffer.response.body.$.id}}
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Список избранного
+GET {{baseUrl}}/favorites
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Удаление из избранного
+DELETE {{baseUrl}}/favorites/{{createOffer.response.body.$.id}}
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Удаление своего предложения
+DELETE {{baseUrl}}/offers/{{createOffer.response.body.$.id}}
 Authorization: Bearer {{login.response.body.$.token}}

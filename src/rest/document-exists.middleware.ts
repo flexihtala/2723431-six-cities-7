@@ -19,7 +19,7 @@ export class DocumentExistsMiddleware<T> implements Middleware {
 
   public async execute(request: Request, response: Response, next: NextFunction): Promise<void> {
     const id = this.resolveId(request, response);
-    // Необязательные ссылки (например, author при наличии токена) можно пропускать.
+    // Отсутствие токена допустимо для публичных маршрутов.
     if (id !== undefined) {
       const document = await this.service.findById(id);
       if (!document) {

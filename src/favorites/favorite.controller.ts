@@ -5,9 +5,9 @@ import {OfferDocument, OfferService} from '../offers/offer-service.interface.js'
 import {toOfferSummaryRdo} from '../offers/rdo/offer.rdo.js';
 import {Controller} from '../rest/controller.js';
 import {DocumentExistsMiddleware, getDocument} from '../rest/document-exists.middleware.js';
+import {PrivateRouteMiddleware} from '../rest/private-route.middleware.js';
 import {requireUser} from '../rest/request-helpers.js';
 import {HttpMethod} from '../rest/route.interface.js';
-import {UserContextMiddleware} from '../rest/user-context.middleware.js';
 import {ValidateObjectIdMiddleware} from '../rest/validate-object-id.middleware.js';
 import {UserService} from '../user/user-service.interface.js';
 import {Component} from '../types/component.enum.js';
@@ -23,9 +23,11 @@ export class FavoriteController extends Controller {
   ) {
     super(logger, users);
     const offerExists = new DocumentExistsMiddleware(offers, 'offerId', 'Предложение не найдено');
-    this.addRoute({path: '/', method: HttpMethod.Get, handler: this.index, middlewares: [new UserContextMiddleware(users)]});
-    this.addRoute({path: '/:offerId', method: HttpMethod.Put, handler: this.create, middlewares: [new ValidateObjectIdMiddleware('offerId'), new UserContextMiddleware(users), offerExists]});
-    this.addRoute({path: '/:offerId', method: HttpMethod.Delete, handler: this.delete, middlewares: [new ValidateObjectIdMiddleware('offerId'), new UserContextMiddleware(users), offerExists]});
+    this.addRoute({path: '/', method: HttpMethod.Get, handler: this.index, middlewares: [new PrivateRouteMiddleware()]});
+    this.addRoute({path: '/:offerId', method: HttpMethod.Put, handler: this.create,
+      middlewares: [new PrivateRouteMiddleware(), new ValidateObjectIdMiddleware('offerId'), offerExists]});
+    this.addRoute({path: '/:offerId', method: HttpMethod.Delete, handler: this.delete,
+      middlewares: [new PrivateRouteMiddleware(), new ValidateObjectIdMiddleware('offerId'), offerExists]});
   }
 
   public async index(_request: Request, response: Response): Promise<void> {
