@@ -35,8 +35,24 @@ export class ConvictConfig implements Config {
         default: null,
         env: 'DB_HOST'
       },
+      dbPort: {
+        doc: 'Порт сервера MongoDB',
+        format: 'app-port',
+        default: 27017,
+        env: 'DB_PORT'
+      },
+      dbName: {
+        doc: 'Имя базы данных MongoDB',
+        format: (value: unknown): void => {
+          if (typeof value !== 'string' || value.trim().length === 0) {
+            throw new Error('DB_NAME должна быть непустым именем базы данных MongoDB');
+          }
+        },
+        default: 'six-cities',
+        env: 'DB_NAME'
+      },
       salt: {
-        doc: 'Соль для хеширования паролей',
+        doc: 'Секрет подписи Bearer-токенов',
         format: (value: unknown): void => {
           if (typeof value !== 'string' || value.trim().length === 0) {
             throw new Error('SALT должна быть непустой строкой');

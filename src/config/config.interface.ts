@@ -1,6 +1,8 @@
 export interface AppConfig {
   port: number;
   dbHost: string;
+  dbPort: number;
+  dbName: string;
   salt: string;
 }
 
