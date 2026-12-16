@@ -15,10 +15,7 @@ export function requireUser(response: Response): UserDocument {
   return user;
 }
 
+// Формат идентификаторов проверяют middleware маршрутов.
 export function offerId(request: Request): string {
-  const id = request.params.offerId;
-  if (!/^[\da-f]{24}$/i.test(id)) {
-    throw new HttpError(StatusCodes.BAD_REQUEST, 'Некорректный идентификатор предложения');
-  }
-  return id;
+  return request.params.offerId;
 }

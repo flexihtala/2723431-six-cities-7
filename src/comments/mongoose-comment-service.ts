@@ -1,3 +1,5 @@
+import {StatusCodes} from 'http-status-codes';
+import {HttpError} from '../rest/http-error.js';
 import {inject, injectable} from 'inversify';
 import {isValidObjectId, Model} from 'mongoose';
 import {OfferEntity} from '../offers/offer.model.js';
@@ -27,7 +29,7 @@ export class MongooseCommentService implements CommentService {
   public async create(dto: CreateCommentDto): Promise<CommentDocument> {
     const exists = await this.offers.exists({_id: dto.offer});
     if (!exists) {
-      throw new Error('Предложение не найдено');
+      throw new HttpError(StatusCodes.NOT_FOUND, 'Предложение не найдено');
     }
 
     const comment = await this.comments.create({...dto, publicationDate: new Date()});
@@ -42,7 +44,7 @@ export class MongooseCommentService implements CommentService {
 
     if (result.matchedCount === 0) {
       await comment.deleteOne();
-      throw new Error('Предложение не найдено');
+      throw new HttpError(StatusCodes.NOT_FOUND, 'Предложение не найдено');
     }
 
     return comment;

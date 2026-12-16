@@ -4,9 +4,8 @@ import {inject, injectable} from 'inversify';
 import {Logger} from '../logger/logger.interface.js';
 import {Controller} from '../rest/controller.js';
 import {HttpError} from '../rest/http-error.js';
-import {currentUser} from '../rest/request-helpers.js';
 import {HttpMethod} from '../rest/route.interface.js';
-import {transformDto} from '../rest/transform-dto.js';
+import {ValidateDtoMiddleware} from '../rest/validate-dto.middleware.js';
 import {Component} from '../types/component.enum.js';
 import {RegisterUserDto} from './dto/register-user.dto.js';
 import {toUserRdo} from './rdo/user.rdo.js';
@@ -19,14 +18,11 @@ export class UserController extends Controller {
     @inject(Component.UserService) private readonly users: UserService
   ) {
     super(logger);
-    this.addRoute({path: '/', method: HttpMethod.Post, handler: this.create});
+    this.addRoute({path: '/', method: HttpMethod.Post, handler: this.create, middlewares: [new ValidateDtoMiddleware(RegisterUserDto)]});
   }
 
   public async create(request: Request<Record<string, string>, unknown, RegisterUserDto>, response: Response): Promise<void> {
-    if (currentUser(response)) {
-      throw new HttpError(StatusCodes.FORBIDDEN, 'Регистрация доступна только анонимному клиенту');
-    }
-    const dto = transformDto(RegisterUserDto, request.body);
+    const dto = request.body;
     if (await this.users.findByEmail(dto.email)) {
       throw new HttpError(StatusCodes.CONFLICT, 'Пользователь с таким email уже существует');
     }

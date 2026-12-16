@@ -1,3 +1,4 @@
+import {CommentController} from './comments/comment.controller.js';
 import {Container} from 'inversify';
 import {Model} from 'mongoose';
 import {Application} from './app/application.js';
@@ -53,6 +54,7 @@ export function createContainer(): Container {
   container.bind<ControllerInterface>(Component.UserController).to(UserController).inSingletonScope();
   container.bind<ControllerInterface>(Component.AuthController).to(AuthController).inSingletonScope();
   container.bind<ControllerInterface>(Component.FavoriteController).to(FavoriteController).inSingletonScope();
+  container.bind<ControllerInterface>(Component.CommentController).to(CommentController).inSingletonScope();
   container.bind<ExceptionFilter>(Component.ExceptionFilter).to(AppExceptionFilter).inSingletonScope();
 
   return container;

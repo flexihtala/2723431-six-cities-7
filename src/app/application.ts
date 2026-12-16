@@ -27,6 +27,7 @@ export class Application {
     @inject(Component.UserController) private readonly users: ControllerInterface,
     @inject(Component.AuthController) private readonly authController: ControllerInterface,
     @inject(Component.FavoriteController) private readonly favorites: ControllerInterface,
+    @inject(Component.CommentController) private readonly comments: ControllerInterface,
     @inject(Component.ExceptionFilter) private readonly exceptionFilter: ExceptionFilter
   ) {}
 
@@ -37,6 +38,7 @@ export class Application {
   }
 
   public initControllers(): void {
+    this.app.use('/api/v1/offers', this.comments.router);
     this.app.use('/api/v1/offers', this.offers.router);
     this.app.use('/api/v1/users', this.users.router);
     this.app.use('/api/v1/auth', this.authController.router);
