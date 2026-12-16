@@ -1,12 +1,11 @@
 import {Request, Response} from 'express';
-import {StatusCodes} from 'http-status-codes';
 import {inject, injectable} from 'inversify';
 import {Logger} from '../logger/logger.interface.js';
 import {OfferDocument, OfferService} from '../offers/offer-service.interface.js';
 import {toOfferSummaryRdo} from '../offers/rdo/offer.rdo.js';
 import {Controller} from '../rest/controller.js';
-import {HttpError} from '../rest/http-error.js';
-import {offerId, requireUser} from '../rest/request-helpers.js';
+import {DocumentExistsMiddleware, getDocument} from '../rest/document-exists.middleware.js';
+import {requireUser} from '../rest/request-helpers.js';
 import {HttpMethod} from '../rest/route.interface.js';
 import {UserContextMiddleware} from '../rest/user-context.middleware.js';
 import {ValidateObjectIdMiddleware} from '../rest/validate-object-id.middleware.js';
@@ -19,13 +18,14 @@ export class FavoriteController extends Controller {
   constructor(
     @inject(Component.Logger) logger: Logger,
     @inject(Component.FavoriteService) private readonly favorites: FavoriteService,
-    @inject(Component.OfferService) private readonly offers: OfferService,
+    @inject(Component.OfferService) offers: OfferService,
     @inject(Component.UserService) users: UserService
   ) {
-    super(logger);
+    super(logger, users);
+    const offerExists = new DocumentExistsMiddleware(offers, 'offerId', 'Предложение не найдено');
     this.addRoute({path: '/', method: HttpMethod.Get, handler: this.index, middlewares: [new UserContextMiddleware(users)]});
-    this.addRoute({path: '/:offerId', method: HttpMethod.Put, handler: this.create, middlewares: [new ValidateObjectIdMiddleware('offerId'), new UserContextMiddleware(users)]});
-    this.addRoute({path: '/:offerId', method: HttpMethod.Delete, handler: this.delete, middlewares: [new ValidateObjectIdMiddleware('offerId'), new UserContextMiddleware(users)]});
+    this.addRoute({path: '/:offerId', method: HttpMethod.Put, handler: this.create, middlewares: [new ValidateObjectIdMiddleware('offerId'), new UserContextMiddleware(users), offerExists]});
+    this.addRoute({path: '/:offerId', method: HttpMethod.Delete, handler: this.delete, middlewares: [new ValidateObjectIdMiddleware('offerId'), new UserContextMiddleware(users), offerExists]});
   }
 
   public async index(_request: Request, response: Response): Promise<void> {
@@ -34,25 +34,18 @@ export class FavoriteController extends Controller {
     this.ok(response, offers.map((offer) => toOfferSummaryRdo(offer, true)));
   }
 
-  public async create(request: Request, response: Response): Promise<void> {
+  public async create(_request: Request, response: Response): Promise<void> {
     const user = requireUser(response);
-    const offer = await this.findOffer(offerId(request));
+    const offer = getDocument<OfferDocument>(response, 'offerId');
     await this.favorites.add({user: user._id, offer: offer._id});
     this.ok(response, toOfferSummaryRdo(offer, true));
   }
 
-  public async delete(request: Request, response: Response): Promise<void> {
+  public async delete(_request: Request, response: Response): Promise<void> {
     const user = requireUser(response);
-    const offer = await this.findOffer(offerId(request));
+    const offer = getDocument<OfferDocument>(response, 'offerId');
     await this.favorites.remove(user.id, offer.id);
     this.noContent(response);
   }
 
-  private async findOffer(id: string): Promise<OfferDocument> {
-    const offer = await this.offers.findById(id);
-    if (!offer) {
-      throw new HttpError(StatusCodes.NOT_FOUND, 'Предложение не найдено');
-    }
-    return offer;
-  }
 }

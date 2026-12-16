@@ -51,6 +51,16 @@ export class ConvictConfig implements Config {
         default: 'six-cities',
         env: 'DB_NAME'
       },
+      uploadDirectory: {
+        doc: 'Директория для загружаемых пользователями файлов',
+        format: (value: unknown): void => {
+          if (typeof value !== 'string' || value.trim().length === 0) {
+            throw new Error('UPLOAD_DIRECTORY должна быть непустым путём к директории');
+          }
+        },
+        default: null,
+        env: 'UPLOAD_DIRECTORY'
+      },
       salt: {
         doc: 'Секрет подписи Bearer-токенов',
         format: (value: unknown): void => {

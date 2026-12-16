@@ -21,6 +21,10 @@ export class MongooseUserService implements UserService {
     return this.model.findOne({email}).exec();
   }
 
+  public async updateAvatar(id: string, avatar: string): Promise<UserDocument | null> {
+    return this.model.findByIdAndUpdate(id, {$set: {avatar}}, {new: true, runValidators: true}).exec();
+  }
+
   public async create(user: CreateUserDto): Promise<UserDocument> {
     const salt = randomBytes(16).toString('hex');
     const hash = (await scrypt(user.password, salt, 64) as Buffer).toString('hex');

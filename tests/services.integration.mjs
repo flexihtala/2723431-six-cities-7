@@ -24,6 +24,10 @@ test('database services calculate offer statistics and isolate favorites', async
     const other = await users.create({...sample.author, email: 'other@example.com'});
     assert.equal((await users.verifyCredentials(owner.email, sample.author.password))?._id.toString(), owner._id.toString());
     assert.equal(await users.verifyCredentials(owner.email, 'wrong-password'), null);
+    const avatar = `/uploads/${owner.id}.png`;
+    assert.equal((await users.updateAvatar(owner.id, avatar)).avatar, avatar);
+    assert.equal((await users.findById(owner.id)).avatar, avatar);
+    assert.equal(await users.updateAvatar('000000000000000000000000', avatar), null);
 
     const fields = {...sample};
     delete fields.author;
