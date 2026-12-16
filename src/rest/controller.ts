@@ -13,7 +13,7 @@ export abstract class Controller implements ControllerInterface {
   constructor(private readonly logger: Logger) {}
 
   public addRoute(route: Route): void {
-    this.router[route.method](route.path, asyncHandler(route.handler.bind(this)));
+    this.router[route.method](route.path, ...(route.middlewares ?? []).map((middleware) => asyncHandler(middleware.execute.bind(middleware))), asyncHandler(route.handler.bind(this)));
     this.logger.info(`Маршрут зарегистрирован: ${route.method.toUpperCase()} ${route.path}`);
   }
 

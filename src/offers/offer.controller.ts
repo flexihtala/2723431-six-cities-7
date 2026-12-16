@@ -5,13 +5,15 @@ import {FavoriteService} from '../favorites/favorite-service.interface.js';
 import {Logger} from '../logger/logger.interface.js';
 import {Controller} from '../rest/controller.js';
 import {HttpError} from '../rest/http-error.js';
-import {currentUser, offerId, requireUser} from '../rest/request-helpers.js';
+import {currentUser, offerId} from '../rest/request-helpers.js';
 import {HttpMethod} from '../rest/route.interface.js';
-import {transformDto} from '../rest/transform-dto.js';
+import {ValidateDtoMiddleware} from '../rest/validate-dto.middleware.js';
+import {ValidateObjectIdMiddleware} from '../rest/validate-object-id.middleware.js';
 import {Component} from '../types/component.enum.js';
 import {City} from '../types/offer.type.js';
 import {UserService} from '../user/user-service.interface.js';
 import {OfferBodyDto} from './dto/offer-body.dto.js';
+import {UpdateOfferBodyDto} from './dto/update-offer-body.dto.js';
 import {OfferDocument, OfferService} from './offer-service.interface.js';
 import {toOfferRdo, toOfferSummaryRdo} from './rdo/offer.rdo.js';
 
@@ -24,15 +26,18 @@ export class OfferController extends Controller {
     @inject(Component.UserService) private readonly users: UserService
   ) {
     super(logger);
-    this.addRoute({path: '/', method: HttpMethod.Get, handler: this.list});
-    this.addRoute({path: '/', method: HttpMethod.Post, handler: this.create});
+    this.addRoute({path: '/', method: HttpMethod.Get, handler: this.index});
+    this.addRoute({path: '/', method: HttpMethod.Post, handler: this.create, middlewares: [new ValidateDtoMiddleware(OfferBodyDto)]});
     this.addRoute({path: '/premium/:city', method: HttpMethod.Get, handler: this.premium});
-    this.addRoute({path: '/:offerId', method: HttpMethod.Get, handler: this.show});
-    this.addRoute({path: '/:offerId', method: HttpMethod.Patch, handler: this.update});
-    this.addRoute({path: '/:offerId', method: HttpMethod.Delete, handler: this.delete});
+    this.addRoute({path: '/:offerId', method: HttpMethod.Get, handler: this.show, middlewares: [new ValidateObjectIdMiddleware('offerId')]});
+    this.addRoute({path: '/:offerId', method: HttpMethod.Patch, handler: this.update, middlewares: [new ValidateObjectIdMiddleware('offerId'), new ValidateDtoMiddleware(UpdateOfferBodyDto, true)]});
+    this.addRoute({path: '/:offerId', method: HttpMethod.Delete, handler: this.delete, middlewares: [new ValidateObjectIdMiddleware('offerId')]});
   }
 
-  public async list(request: Request, response: Response): Promise<void> {
+  public async index(request: Request, response: Response): Promise<void> {
+    if (request.query.limit !== undefined && (typeof request.query.limit !== 'string' || !/^\d+$/.test(request.query.limit))) {
+      throw new HttpError(StatusCodes.BAD_REQUEST, 'limit должен быть положительным целым числом');
+    }
     const limit = request.query.limit === undefined ? 60 : Number(request.query.limit);
     if (!Number.isSafeInteger(limit) || limit < 1) {
       throw new HttpError(StatusCodes.BAD_REQUEST, 'limit должен быть положительным целым числом');
@@ -42,6 +47,9 @@ export class OfferController extends Controller {
   }
 
   public async premium(request: Request, response: Response): Promise<void> {
+    if (!['Paris', 'Cologne', 'Brussels', 'Amsterdam', 'Hamburg', 'Dusseldorf'].includes(request.params.city)) {
+      throw new HttpError(StatusCodes.BAD_REQUEST, 'Неизвестный город');
+    }
     const offers = await this.offers.findPremiumByCity(request.params.city as City);
     this.ok(response, await this.summaries(offers, response));
   }
@@ -58,30 +66,35 @@ export class OfferController extends Controller {
   }
 
   public async create(request: Request<Record<string, string>, unknown, OfferBodyDto>, response: Response): Promise<void> {
-    const user = requireUser(response);
-    const dto = transformDto(OfferBodyDto, request.body);
+    const {author, ...dto} = request.body;
+    const user = author ? await this.users.findById(author) : currentUser(response);
+    if (!user) {
+      throw new HttpError(StatusCodes.BAD_REQUEST, 'Укажите существующего автора предложения в поле author');
+    }
     const offer = await this.offers.create({...dto, author: user._id});
     this.created(response, toOfferRdo(offer, user), `/api/v1/offers/${offer.id}`);
   }
 
-  public async update(request: Request<Record<string, string>, unknown, Partial<OfferBodyDto>>, response: Response): Promise<void> {
-    const user = requireUser(response);
+  public async update(request: Request<Record<string, string>, unknown, Partial<UpdateOfferBodyDto>>, response: Response): Promise<void> {
     const id = offerId(request);
     const existing = await this.findOffer(id);
-    this.checkOwner(existing, user.id);
-    const dto = transformDto(OfferBodyDto, request.body);
+    const user = await this.users.findById(existing.author._id.toString());
+    if (!user) {
+      throw new HttpError(StatusCodes.NOT_FOUND, 'Автор предложения не найден');
+    }
+    const dto = request.body;
     const offer = await this.offers.updateById(id, user.id, dto);
     if (!offer) {
       throw new HttpError(StatusCodes.NOT_FOUND, 'Предложение не найдено');
     }
-    this.ok(response, toOfferRdo(offer, user, await this.favorites.exists(user.id, id)));
+    const viewer = currentUser(response);
+    this.ok(response, toOfferRdo(offer, user, viewer ? await this.favorites.exists(viewer.id, id) : false));
   }
 
   public async delete(request: Request, response: Response): Promise<void> {
-    const user = requireUser(response);
     const id = offerId(request);
-    this.checkOwner(await this.findOffer(id), user.id);
-    if (!await this.offers.deleteById(id, user.id)) {
+    const existing = await this.findOffer(id);
+    if (!await this.offers.deleteById(id, existing.author._id.toString())) {
       throw new HttpError(StatusCodes.NOT_FOUND, 'Предложение не найдено');
     }
     this.noContent(response);
@@ -93,12 +106,6 @@ export class OfferController extends Controller {
       throw new HttpError(StatusCodes.NOT_FOUND, 'Предложение не найдено');
     }
     return offer;
-  }
-
-  private checkOwner(offer: OfferDocument, userId: string): void {
-    if (offer.author._id.toString() !== userId) {
-      throw new HttpError(StatusCodes.FORBIDDEN, 'Можно изменять и удалять только свои предложения');
-    }
   }
 
   private async summaries(offers: OfferDocument[], response: Response): Promise<ReturnType<typeof toOfferSummaryRdo>[]> {

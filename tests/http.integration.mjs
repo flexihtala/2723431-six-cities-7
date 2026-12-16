@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import 'reflect-metadata';
 import {createContainer} from '../dist/container.js';
+import {CommentModel} from '../dist/comments/comment.model.js';
 import {OfferModel} from '../dist/offers/offer.model.js';
 import {parseOffer} from '../dist/offers/parse-offer.js';
 import {HttpMethod} from '../dist/rest/route.interface.js';
@@ -15,6 +16,7 @@ test('REST API handles resources, authorization, DTOs and exceptions', async (t)
   const users = new Map();
   const offers = new Map();
   const favorites = new Map();
+  const comments = new Map();
   const logs = [];
   const connections = [];
   let failList = false;
@@ -59,8 +61,24 @@ test('REST API handles resources, authorization, DTOs and exceptions', async (t)
       const offer = offers.get(id);
       if (!offer || offer.author.toString() !== authorId) { return false; }
       offers.delete(id);
+      for (const [key, comment] of comments) { if (comment.offer.toString() === id) { comments.delete(key); } }
       for (const ids of favorites.values()) { ids.delete(id); }
       return true;
+    }
+  });
+  container.rebind(Component.CommentService).toConstantValue({
+    async findByOfferId(id) {
+      return [...comments.values()].filter((comment) => comment.offer.toString() === id)
+        .sort((a, b) => b.publicationDate - a.publicationDate).slice(0, 50);
+    },
+    async create(dto) {
+      const comment = new CommentModel({...dto, publicationDate: new Date()});
+      comments.set(comment.id, comment);
+      const offer = offers.get(dto.offer.toString());
+      offer.commentCount++;
+      offer.ratingSum += dto.rating;
+      offer.rating = Math.round(offer.ratingSum / offer.commentCount * 10) / 10;
+      return comment;
     }
   });
   container.rebind(Component.FavoriteService).toConstantValue({
@@ -107,7 +125,7 @@ test('REST API handles resources, authorization, DTOs and exceptions', async (t)
     assert.match(owner.id, /^[\da-f]{24}$/);
     assert.notEqual(users.get(owner.id).password, credentials.password);
     assert.equal((await request('/users', {method: 'POST', body: sample.author})).status, 409);
-    assert.equal((await request('/auth/login', {method: 'POST', body: {...credentials, password: 'wrong-password'}})).status, 401);
+    assert.equal((await request('/auth/login', {method: 'POST', body: {...credentials, password: 'wrong123'}})).status, 401);
     const login = await request('/auth/login', {method: 'POST', body: credentials});
     assert.equal(login.status, 200);
     assert.deepEqual(Object.keys(login.body), ['token']);
@@ -117,16 +135,16 @@ test('REST API handles resources, authorization, DTOs and exceptions', async (t)
     assert.equal((await request('/auth/status', {token: `${token}tampered`})).status, 401);
     const expired = container.get(Component.AuthService).createToken(owner.id).replace(/\.\d+\./, '.1.');
     assert.equal((await request('/auth/status', {token: expired})).status, 401);
-    assert.equal((await request('/users', {method: 'POST', token, body: sample.author})).status, 403);
+    assert.equal((await request('/users', {method: 'POST', token, body: {...sample.author, email: 'third@example.com'}})).status, 201);
     await request('/users', {method: 'POST', body: {...sample.author, email: 'other@example.com'}});
     otherToken = (await request('/auth/login', {method: 'POST', body: {...credentials, email: 'other@example.com'}})).body.token;
   });
 
-  await t.test('offer creation uses the authenticated author and response schema', async () => {
-    assert.equal((await request('/offers', {method: 'POST', body: sample})).status, 401);
+  await t.test('anonymous offer creation uses a validated author and response schema', async () => {
+    assert.equal((await request('/offers', {method: 'POST', body: {...sample, author: undefined}})).status, 400);
     const created = await request('/offers', {
-      method: 'POST', token,
-      body: {...sample, author: '000000000000000000000000', rating: 5, commentCount: 99, isFavorite: true}
+      method: 'POST',
+      body: {...sample, author: owner.id, rating: 5, commentCount: 99, isFavorite: true}
     });
     assert.equal(created.status, 201);
     offer = created.body;
@@ -148,7 +166,9 @@ test('REST API handles resources, authorization, DTOs and exceptions', async (t)
   });
 
   await t.test('favorites are idempotent and belong to the current user', async () => {
-    assert.equal((await request('/favorites')).status, 401);
+    assert.equal((await request('/favorites')).status, 400);
+    assert.equal((await request(`/favorites/${offer.id}?userId=${owner.id}`, {method: 'PUT'})).status, 200);
+    assert.equal((await request(`/favorites?userId=${owner.id}`)).body.length, 1);
     for (let index = 0; index < 2; index++) {
       const added = await request(`/favorites/${offer.id}`, {method: 'PUT', token});
       assert.equal(added.status, 200);
@@ -167,19 +187,79 @@ test('REST API handles resources, authorization, DTOs and exceptions', async (t)
     assert.deepEqual((await request('/favorites', {token})).body, []);
   });
 
-  await t.test('updates and deletes enforce ownership and ignore server-managed fields', async () => {
-    assert.equal((await request(`/offers/${offer.id}`, {method: 'PATCH', token: otherToken, body: {price: 500}})).status, 403);
-    assert.equal((await request(`/offers/${offer.id}`, {method: 'DELETE', token: otherToken})).status, 403);
+  await t.test('DTO validation rejects bad data before mutations', async () => {
+    const userCount = users.size;
+    for (const change of [{name: ''}, {name: 'x'.repeat(16)}, {email: 'invalid'}, {password: '12345'},
+      {password: 'x'.repeat(13)}, {type: 'admin'}, {avatar: 'avatar.gif'}, {avatar: null}]) {
+      assert.equal((await request('/users', {method: 'POST', body: {...sample.author, ...change}})).status, 422);
+    }
+    assert.equal(users.size, userCount);
+    for (const body of [null, [], 'invalid']) {
+      assert.equal((await request('/users', {method: 'POST', body})).status, 400);
+    }
+    const offerCount = offers.size;
+    const invalid = [{title: 'short'}, {description: 'short'}, {publicationDate: 'invalid'}, {city: 'London'},
+      {previewImage: 'invalid'}, {images: sample.images.slice(1)}, {images: Array(6).fill('invalid')},
+      {isPremium: 'true'}, {housingType: 'castle'}, {rooms: 0}, {rooms: 9}, {rooms: 1.5},
+      {guests: 11}, {price: 99}, {price: 100001}, {amenities: []}, {amenities: ['Pool']},
+      {coordinates: {latitude: 91, longitude: 0}}, {coordinates: {latitude: 0}}, {coordinates: []}, {coordinates: [{latitude: 0, longitude: 0}]}, {coordinates: null}, {author: 'bad'}];
+    for (const change of invalid) {
+      assert.equal((await request('/offers', {method: 'POST', body: {...sample, author: owner.id, ...change}})).status, 422, JSON.stringify(change));
+      if (!('author' in change)) {
+        assert.equal((await request(`/offers/${offer.id}`, {method: 'PATCH', body: change})).status, 422, JSON.stringify(change));
+      }
+    }
+    assert.equal(offers.size, offerCount);
+    assert.equal((await request(`/offers/${offer.id}`, {method: 'PATCH', body: {}})).status, 422);
+    assert.equal((await request(`/offers/${offer.id}`, {method: 'PATCH', body: {price: null}})).status, 422);
+    assert.equal((await request('/offers/premium/London')).status, 400);
+    assert.equal((await request('/offers?limit[]=1')).status, 400);
+    for (const method of ['GET', 'PATCH', 'DELETE']) {
+      assert.equal((await request('/offers/bad', {method, body: method === 'PATCH' ? {price: 500} : undefined})).status, 400);
+    }
+    for (const method of ['PUT', 'DELETE']) {
+      assert.equal((await request(`/favorites/bad?userId=${owner.id}`, {method})).status, 400);
+    }
+    assert.equal((await request('/favorites?userId=bad')).status, 400);
+  });
+
+  await t.test('comments support anonymous create and list with public author data', async () => {
+    const path = `/offers/${offer.id}/comments`;
+    for (const body of [{text: 'tiny', rating: 5}, {text: 'Valid text', rating: 0},
+      {text: 'Valid text', rating: 6}, {text: 'Valid text', rating: 1.5}, {text: 'x'.repeat(1025), rating: 5}]) {
+      assert.equal((await request(path, {method: 'POST', body: {...body, author: owner.id}})).status, 422);
+    }
+    assert.equal(comments.size, 0);
+    const created = await request(path, {method: 'POST', body: {text: 'Excellent stay', rating: 5,
+      author: owner.id, publicationDate: '2000-01-01', offer: 'forged'}});
+    assert.equal(created.status, 201);
+    assert.deepEqual(created.body.author, owner);
+    assert.ok(new Date(created.body.publicationDate).getFullYear() > 2000);
+    assert.equal('offer' in created.body, false);
+    assert.equal((await request(path)).body[0].id, created.body.id);
+    assert.equal((await request(`/offers/${offer.id}`)).body.commentCount, 1);
+    assert.equal((await request(`/offers/${offer.id}`)).body.rating, 5);
+    for (const method of ['PATCH', 'DELETE']) {
+      assert.equal((await request(path, {method})).status, 404);
+    }
+    assert.equal((await request('/offers/bad/comments')).status, 400);
+    assert.equal((await request('/offers/bad/comments', {method: 'POST', body: {}})).status, 400);
+    assert.equal((await request('/offers/000000000000000000000000/comments')).status, 404);
+  });
+
+  await t.test('anonymous updates and deletes ignore server-managed fields', async () => {
+    assert.equal((await request(`/offers/${offer.id}`, {method: 'PATCH', body: {price: 500}})).status, 200);
     const updated = await request(`/offers/${offer.id}`, {
       method: 'PATCH', token, body: {price: 500, rating: 5, author: '000000000000000000000000', $set: {rating: 5}}
     });
     assert.equal(updated.status, 200);
     assert.equal(updated.body.price, 500);
     assert.equal(updated.body.title, offer.title);
-    assert.equal(updated.body.rating, 0);
+    assert.equal(updated.body.rating, 5);
     assert.equal(updated.body.author.id, owner.id);
-    assert.equal((await request(`/offers/${offer.id}`, {method: 'DELETE', token})).status, 204);
+    assert.equal((await request(`/offers/${offer.id}`, {method: 'DELETE'})).status, 204);
     assert.equal((await request(`/offers/${offer.id}`)).status, 404);
+    assert.equal(comments.size, 0);
     assert.equal((await request(`/favorites/${offer.id}`, {method: 'PUT', token})).status, 404);
   });
 

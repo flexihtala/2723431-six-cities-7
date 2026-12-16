@@ -5,6 +5,7 @@ import 'reflect-metadata';
 import mongoose from 'mongoose';
 import {createContainer} from '../dist/container.js';
 import {parseOffer} from '../dist/offers/parse-offer.js';
+import {CommentModel} from '../dist/comments/comment.model.js';
 import {Component} from '../dist/types/component.enum.js';
 
 test('database services calculate offer statistics and isolate favorites', async () => {
@@ -50,6 +51,16 @@ test('database services calculate offer statistics and isolate favorites', async
     assert.equal(rated.commentCount, 2);
     assert.equal(rated.rating, 4.5);
     assert.equal((await comments.findByOfferId(offer.id)).length, 2);
+    const seeded = await CommentModel.insertMany(Array.from({length: 51}, (_, index) => ({
+      text: `Comment number ${index}`, rating: 4, author: owner._id, offer: offer._id,
+      publicationDate: new Date(Date.now() + (index + 1) * 1000)
+    })));
+    const latest = await comments.findByOfferId(offer.id);
+    assert.equal(latest.length, 50);
+    assert.equal(latest[0].id, seeded[50].id);
+    assert.equal(latest[49].id, seeded[1].id);
+    assert.equal(latest[0].author.name, owner.name);
+
 
     await favorites.add({user: owner._id, offer: offer._id});
     await favorites.add({user: owner._id, offer: offer._id});

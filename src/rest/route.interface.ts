@@ -1,4 +1,5 @@
 import {RequestHandler} from 'express';
+import {Middleware} from './middleware.interface.js';
 
 export enum HttpMethod {
   Get = 'get',
@@ -12,4 +13,5 @@ export interface Route {
   path: string;
   method: HttpMethod;
   handler: RequestHandler;
+  middlewares?: Middleware[];
 }

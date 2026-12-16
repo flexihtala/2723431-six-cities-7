@@ -4,7 +4,9 @@ info:
   version: 1.0.0
   description: >-
     REST API сервиса предложений по аренде жилья в шести городах.
-    Авторизация выполняется через bearer-токен; отдельный выход из серверной сессии не требуется.
+    На текущем учебном этапе операции доступны без авторизации. Для создания предложения или
+    комментария передайте ObjectID пользователя в author (либо Bearer-токен). Для избранного
+    передайте userId в query (либо Bearer-токен). Проверка состояния пользователя требует токен.
   contact:
     name: HTML Academy
     url: https://htmlacademy.ru
@@ -52,9 +54,7 @@ paths:
       tags: [Offers]
       operationId: createOffer
       summary: Создать предложение
-      description: Автором нового предложения становится пользователь из токена. Рейтинг и количество комментариев рассчитывает сервер, а избранное ведётся отдельно для каждого пользователя.
-      security:
-        - bearerAuth: []
+      description: Автор задаётся полем author или определяется по необязательному токену. Рейтинг и количество комментариев рассчитывает сервер, а избранное ведётся отдельно для каждого пользователя.
       requestBody:
         required: true
         content:
@@ -62,6 +62,8 @@ paths:
             schema:
               $ref: '#/components/schemas/OfferCreate'
       responses:
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '201':
           description: Предложение создано.
           headers:
@@ -73,8 +75,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Offer'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '422':
           $ref: '#/components/responses/ValidationError'
 
@@ -99,10 +99,8 @@ paths:
     patch:
       tags: [Offers]
       operationId: updateOffer
-      summary: Изменить своё предложение
-      description: Можно изменять только предложение, созданное текущим пользователем.
-      security:
-        - bearerAuth: []
+      summary: Изменить предложение
+      description: На этом этапе предложение может изменять любой клиент.
       requestBody:
         required: true
         content:
@@ -118,10 +116,6 @@ paths:
                 $ref: '#/components/schemas/Offer'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
@@ -129,19 +123,13 @@ paths:
     delete:
       tags: [Offers]
       operationId: deleteOffer
-      summary: Удалить своё предложение
+      summary: Удалить предложение
       description: Вместе с предложением удаляются все его комментарии.
-      security:
-        - bearerAuth: []
       responses:
         '204':
           description: Предложение и его комментарии удалены.
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -171,9 +159,7 @@ paths:
       tags: [Comments]
       operationId: createOfferComment
       summary: Добавить комментарий к предложению
-      description: Автор и дата публикации определяются сервером.
-      security:
-        - bearerAuth: []
+      description: Дата публикации определяется сервером. Автор задаётся полем author или необязательным токеном.
       requestBody:
         required: true
         content:
@@ -189,8 +175,6 @@ paths:
                 $ref: '#/components/schemas/Comment'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
@@ -222,7 +206,7 @@ paths:
       tags: [Users]
       operationId: registerUser
       summary: Зарегистрировать пользователя
-      description: Доступно только анонимному клиенту. Пароль сохраняется как хеш и никогда не возвращается.
+      description: Доступно любому клиенту на текущем этапе. Пароль сохраняется как хеш и никогда не возвращается.
       requestBody:
         required: true
         content:
@@ -230,14 +214,14 @@ paths:
             schema:
               $ref: '#/components/schemas/UserRegister'
       responses:
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '201':
           description: Пользователь зарегистрирован.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserPublic'
-        '403':
-          $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
@@ -270,9 +254,9 @@ paths:
     get:
       tags: [Auth]
       operationId: checkAuthStatus
-      summary: Проверить авторизацию
       security:
         - bearerAuth: []
+      summary: Проверить авторизацию
       responses:
         '200':
           description: Текущий пользователь.
@@ -284,13 +268,17 @@ paths:
           $ref: '#/components/responses/Unauthorized'
 
   /favorites:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
     get:
       tags: [Favorites]
       operationId: listFavorites
       summary: Получить все избранные предложения
-      security:
-        - bearerAuth: []
       responses:
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '200':
           description: Избранные предложения текущего пользователя.
           content:
@@ -299,19 +287,16 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/OfferSummary'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
 
   /favorites/{offerId}:
     parameters:
       - $ref: '#/components/parameters/OfferId'
+      - $ref: '#/components/parameters/UserId'
     put:
       tags: [Favorites]
       operationId: addFavorite
       summary: Добавить предложение в избранное
       description: Повторный запрос оставляет предложение в избранном.
-      security:
-        - bearerAuth: []
       responses:
         '200':
           description: Предложение добавлено в избранное.
@@ -321,8 +306,6 @@ paths:
                 $ref: '#/components/schemas/OfferSummary'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
     delete:
@@ -330,15 +313,11 @@ paths:
       operationId: removeFavorite
       summary: Удалить предложение из избранного
       description: Повторный запрос оставляет предложение вне избранного.
-      security:
-        - bearerAuth: []
       responses:
         '204':
           description: Предложение удалено из избранного.
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -350,6 +329,13 @@ components:
       description: Токен из ответа POST /auth/login в заголовке Authorization.
 
   parameters:
+    UserId:
+      name: userId
+      in: query
+      description: ObjectID существующего пользователя; обязателен без Bearer-токена.
+      schema:
+        type: string
+        pattern: '^[0-9a-fA-F]{24}$'
     OfferId:
       name: offerId
       in: path
@@ -419,19 +405,7 @@ components:
     ValidationError:
       allOf:
         - $ref: '#/components/schemas/ApiError'
-        - type: object
-          required: [details]
-          properties:
-            details:
-              type: array
-              items:
-                type: object
-                required: [field, message]
-                properties:
-                  field:
-                    type: string
-                  message:
-                    type: string
+      description: Код 422; message содержит имена полей и причины ошибок.
 
     City:
       type: string
@@ -492,7 +466,7 @@ components:
           enum: [ordinary, pro]
     UserRegister:
       type: object
-      additionalProperties: false
+      additionalProperties: true
       required: [name, email, password, type]
       properties:
         name:
@@ -504,8 +478,7 @@ components:
           format: email
         avatar:
           type: string
-          format: uri
-          pattern: '\.(jpg|png)$'
+          pattern: '\.[jJ][pP][gG]$|\.[pP][nN][gG]$'
           description: Необязательная ссылка на изображение JPG или PNG.
         password:
           type: string
@@ -517,7 +490,7 @@ components:
           enum: [ordinary, pro]
     LoginRequest:
       type: object
-      additionalProperties: false
+      additionalProperties: true
       required: [email, password]
       properties:
         email:
@@ -525,6 +498,8 @@ components:
           format: email
         password:
           type: string
+          minLength: 6
+          maxLength: 12
           writeOnly: true
     Token:
       type: object
@@ -628,7 +603,7 @@ components:
 
     OfferCreate:
       type: object
-      additionalProperties: false
+      additionalProperties: true
       required:
         - title
         - description
@@ -644,6 +619,10 @@ components:
         - amenities
         - coordinates
       properties:
+        author:
+          type: string
+          pattern: '^[0-9a-fA-F]{24}$'
+          description: ObjectID существующего автора; обязателен без Bearer-токена.
         title:
           type: string
           minLength: 10
@@ -694,7 +673,7 @@ components:
 
     OfferUpdate:
       type: object
-      additionalProperties: false
+      additionalProperties: true
       minProperties: 1
       description: Частичное обновление полей предложения. Автор, рейтинг и количество комментариев не изменяются этим запросом.
       properties:
@@ -770,9 +749,13 @@ components:
           $ref: '#/components/schemas/UserPublic'
     CommentCreate:
       type: object
-      additionalProperties: false
+      additionalProperties: true
       required: [text, rating]
       properties:
+        author:
+          type: string
+          pattern: '^[0-9a-fA-F]{24}$'
+          description: ObjectID существующего автора; обязателен без Bearer-токена.
         text:
           type: string
           minLength: 5

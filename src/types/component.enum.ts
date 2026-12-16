@@ -10,6 +10,7 @@ export enum Component {
   OfferImporter = 'OfferImporter',
   CommentModel = 'CommentModel',
   CommentService = 'CommentService',
+  CommentController = 'CommentController',
   FavoriteModel = 'FavoriteModel',
   FavoriteService = 'FavoriteService',
   AuthService = 'AuthService',
