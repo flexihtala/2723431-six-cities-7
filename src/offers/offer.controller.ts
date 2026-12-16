@@ -6,7 +6,9 @@ import {Logger} from '../logger/logger.interface.js';
 import {Controller} from '../rest/controller.js';
 import {DocumentExistsMiddleware, getDocument} from '../rest/document-exists.middleware.js';
 import {HttpError} from '../rest/http-error.js';
-import {currentUser, offerId} from '../rest/request-helpers.js';
+import {OfferOwnerMiddleware} from '../rest/offer-owner.middleware.js';
+import {PrivateRouteMiddleware} from '../rest/private-route.middleware.js';
+import {currentUser, offerId, requireUser} from '../rest/request-helpers.js';
 import {HttpMethod} from '../rest/route.interface.js';
 import {ValidateDtoMiddleware} from '../rest/validate-dto.middleware.js';
 import {ValidateObjectIdMiddleware} from '../rest/validate-object-id.middleware.js';
@@ -32,16 +34,16 @@ export class OfferController extends Controller {
       (_request, response) => getDocument<OfferDocument>(response, 'offerId').author._id.toString());
     this.addRoute({path: '/', method: HttpMethod.Get, handler: this.index});
     this.addRoute({path: '/', method: HttpMethod.Post, handler: this.create, middlewares: [
-      new ValidateDtoMiddleware(OfferBodyDto),
-      new DocumentExistsMiddleware(users, 'author', 'Автор предложения не найден', (request) => request.body.author)
+      new PrivateRouteMiddleware(), new ValidateDtoMiddleware(OfferBodyDto)
     ]});
     this.addRoute({path: '/premium/:city', method: HttpMethod.Get, handler: this.premium});
     this.addRoute({path: '/:offerId', method: HttpMethod.Get, handler: this.show,
       middlewares: [new ValidateObjectIdMiddleware('offerId'), offerExists, authorExists]});
     this.addRoute({path: '/:offerId', method: HttpMethod.Patch, handler: this.update,
-      middlewares: [new ValidateObjectIdMiddleware('offerId'), new ValidateDtoMiddleware(UpdateOfferBodyDto, true), offerExists, authorExists]});
+      middlewares: [new PrivateRouteMiddleware(), new ValidateObjectIdMiddleware('offerId'),
+        new ValidateDtoMiddleware(UpdateOfferBodyDto, true), offerExists, new OfferOwnerMiddleware()]});
     this.addRoute({path: '/:offerId', method: HttpMethod.Delete, handler: this.delete,
-      middlewares: [new ValidateObjectIdMiddleware('offerId'), offerExists]});
+      middlewares: [new PrivateRouteMiddleware(), new ValidateObjectIdMiddleware('offerId'), offerExists, new OfferOwnerMiddleware()]});
   }
 
   public async index(request: Request, response: Response): Promise<void> {
@@ -73,31 +75,27 @@ export class OfferController extends Controller {
   }
 
   public async create(request: Request<Record<string, string>, unknown, OfferBodyDto>, response: Response): Promise<void> {
-    const {author, ...dto} = request.body;
-    const user = author ? getDocument<UserDocument>(response, 'author') : currentUser(response);
-    if (!user) {
-      throw new HttpError(StatusCodes.BAD_REQUEST, 'Укажите существующего автора предложения в поле author');
-    }
+    const dto = request.body;
+    const user = requireUser(response);
     const offer = await this.offers.create({...dto, author: user._id});
     this.created(response, toOfferRdo(offer, user), `/api/v1/offers/${offer.id}`);
   }
 
   public async update(request: Request<Record<string, string>, unknown, Partial<UpdateOfferBodyDto>>, response: Response): Promise<void> {
     const id = offerId(request);
-    const user = getDocument<UserDocument>(response, 'author');
+    const user = requireUser(response);
     const dto = request.body;
     const offer = await this.offers.updateById(id, user.id, dto);
     if (!offer) {
       throw new HttpError(StatusCodes.NOT_FOUND, 'Предложение не найдено');
     }
-    const viewer = currentUser(response);
-    this.ok(response, toOfferRdo(offer, user, viewer ? await this.favorites.exists(viewer.id, id) : false));
+    this.ok(response, toOfferRdo(offer, user, await this.favorites.exists(user.id, id)));
   }
 
   public async delete(request: Request, response: Response): Promise<void> {
     const id = offerId(request);
-    const existing = getDocument<OfferDocument>(response, 'offerId');
-    if (!await this.offers.deleteById(id, existing.author._id.toString())) {
+    const user = requireUser(response);
+    if (!await this.offers.deleteById(id, user.id)) {
       throw new HttpError(StatusCodes.NOT_FOUND, 'Предложение не найдено');
     }
     this.noContent(response);

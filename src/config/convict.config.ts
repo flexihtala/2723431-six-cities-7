@@ -62,7 +62,7 @@ export class ConvictConfig implements Config {
         env: 'UPLOAD_DIRECTORY'
       },
       salt: {
-        doc: 'Секрет подписи Bearer-токенов',
+        doc: 'Секрет подписи JWT (HS256)',
         format: (value: unknown): void => {
           if (typeof value !== 'string' || value.trim().length === 0) {
             throw new Error('SALT должна быть непустой строкой');

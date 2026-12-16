@@ -4,6 +4,7 @@ import {inject, injectable} from 'inversify';
 import {Logger} from '../logger/logger.interface.js';
 import {Controller} from '../rest/controller.js';
 import {HttpError} from '../rest/http-error.js';
+import {PrivateRouteMiddleware} from '../rest/private-route.middleware.js';
 import {requireUser} from '../rest/request-helpers.js';
 import {HttpMethod} from '../rest/route.interface.js';
 import {transformDto} from '../rest/transform-dto.js';
@@ -24,7 +25,7 @@ export class AuthController extends Controller {
   ) {
     super(logger, users);
     this.addRoute({path: '/login', method: HttpMethod.Post, handler: this.create, middlewares: [new ValidateDtoMiddleware(LoginDto)]});
-    this.addRoute({path: '/status', method: HttpMethod.Get, handler: this.show});
+    this.addRoute({path: '/status', method: HttpMethod.Get, handler: this.show, middlewares: [new PrivateRouteMiddleware()]});
   }
 
   public async create(request: Request<Record<string, string>, unknown, LoginDto>, response: Response): Promise<void> {
@@ -33,7 +34,7 @@ export class AuthController extends Controller {
     if (!user) {
       throw new HttpError(StatusCodes.UNAUTHORIZED, 'Неверный email или пароль');
     }
-    this.ok(response, transformDto(TokenRdo, {token: this.auth.createToken(user.id)}));
+    this.ok(response, transformDto(TokenRdo, {token: await this.auth.createToken(user.id)}));
   }
 
   public show(_request: Request, response: Response): void {

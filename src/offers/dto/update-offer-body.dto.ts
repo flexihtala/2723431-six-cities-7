@@ -1,12 +1,8 @@
-import {Exclude} from 'class-transformer';
 import {ValidateIf} from 'class-validator';
 import {Amenity, City, HousingType, OfferImages} from '../../types/offer.type.js';
 import {CoordinatesDto, OfferBodyDto} from './offer-body.dto.js';
 
 export class UpdateOfferBodyDto extends OfferBodyDto {
-  @Exclude()
-  public author?: string;
-
   @ValidateIf((_object, value) => value !== undefined)
   public title!: string;
 

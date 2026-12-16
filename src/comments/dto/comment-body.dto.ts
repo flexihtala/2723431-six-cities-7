@@ -1,5 +1,5 @@
 import {Expose} from 'class-transformer';
-import {IsInt, IsMongoId, ValidateIf, IsString, Length, Max, Min} from 'class-validator';
+import {IsInt, IsString, Length, Max, Min} from 'class-validator';
 
 export class CommentBodyDto {
   @Expose()
@@ -12,9 +12,4 @@ export class CommentBodyDto {
   @Min(1)
   @Max(5)
   public rating!: number;
-
-  @Expose()
-  @ValidateIf((_object, value) => value !== undefined)
-  @IsMongoId()
-  public author?: string;
 }

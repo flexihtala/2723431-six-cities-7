@@ -1,4 +1,4 @@
-import {ArrayNotEmpty, ArrayUnique, ArrayMinSize, ArrayMaxSize, IsArray, IsBoolean, IsDate, IsDefined, IsObject, IsIn, IsInt, IsLatitude, IsLongitude, IsMongoId, ValidateIf, IsNumber, IsString, IsUrl, Length, Max, Min, ValidateNested} from 'class-validator';
+import {ArrayNotEmpty, ArrayUnique, ArrayMinSize, ArrayMaxSize, IsArray, IsBoolean, IsDate, IsDefined, IsObject, IsIn, IsInt, IsLatitude, IsLongitude, IsNumber, IsString, IsUrl, Length, Max, Min, ValidateNested} from 'class-validator';
 import {Expose, Type} from 'class-transformer';
 import {Amenity, City, HousingType, OfferImages} from '../../types/offer.type.js';
 
@@ -15,11 +15,6 @@ export class CoordinatesDto {
 }
 
 export class OfferBodyDto {
-  @Expose()
-  @ValidateIf((_object, value) => value !== undefined)
-  @IsMongoId()
-  public author?: string;
-
   @Expose()
   @IsString()
   @Length(10, 100)

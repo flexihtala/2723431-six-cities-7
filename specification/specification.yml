@@ -4,15 +4,20 @@ info:
   version: 1.0.0
   description: >-
     REST API сервиса предложений по аренде жилья в шести городах.
-    На текущем учебном этапе операции доступны без авторизации. Для создания предложения или
-    комментария передайте ObjectID пользователя в author (либо Bearer-токен). Для избранного
-    передайте userId в query (либо Bearer-токен). Проверка состояния пользователя и загрузка аватара требуют токен.
+    Авторизация выполняется по JWT из заголовка Authorization (Bearer).
+    Токен действует 24 часа; пользователь определяется сервером по полю sub.
+    Поля author и userId в запросах не используются для определения текущего пользователя.
+    На публичных маршрутах токен необязателен; переданный недействительный токен приводит к 401.
+    Для выхода клиент удаляет токен; серверных сессий нет.
   contact:
     name: HTML Academy
     url: https://htmlacademy.ru
     email: mail@htmlacademy.ru
 servers:
   - url: /api/v1
+security:
+  - {}
+  - bearerAuth: []
 tags:
   - name: Offers
     description: Предложения по аренде
@@ -40,6 +45,8 @@ paths:
             minimum: 1
             default: 60
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Список предложений.
           content:
@@ -53,8 +60,10 @@ paths:
     post:
       tags: [Offers]
       operationId: createOffer
+      security:
+        - bearerAuth: []
       summary: Создать предложение
-      description: Автор задаётся полем author или определяется по необязательному токену. Рейтинг и количество комментариев рассчитывает сервер, а избранное ведётся отдельно для каждого пользователя.
+      description: Автор определяется по JWT. Рейтинг и количество комментариев рассчитывает сервер, а избранное ведётся отдельно для каждого пользователя.
       requestBody:
         required: true
         content:
@@ -62,6 +71,8 @@ paths:
             schema:
               $ref: '#/components/schemas/OfferCreate'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '400':
           $ref: '#/components/responses/BadRequest'
         '201':
@@ -86,6 +97,8 @@ paths:
       operationId: getOffer
       summary: Получить подробную информацию о предложении
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Предложение найдено. Комментарии запрашиваются отдельно.
           content:
@@ -99,8 +112,10 @@ paths:
     patch:
       tags: [Offers]
       operationId: updateOffer
+      security:
+        - bearerAuth: []
       summary: Изменить предложение
-      description: На этом этапе предложение может изменять любой клиент.
+      description: Изменять предложение может только его автор. Попытка изменить чужое предложение возвращает 403.
       requestBody:
         required: true
         content:
@@ -108,6 +123,10 @@ paths:
             schema:
               $ref: '#/components/schemas/OfferUpdate'
       responses:
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Обновлённое предложение.
           content:
@@ -123,9 +142,15 @@ paths:
     delete:
       tags: [Offers]
       operationId: deleteOffer
+      security:
+        - bearerAuth: []
       summary: Удалить предложение
-      description: Вместе с предложением удаляются все его комментарии.
+      description: Удалять предложение может только его автор. Вместе с предложением удаляются все его комментарии и записи избранного.
       responses:
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '204':
           description: Предложение и его комментарии удалены.
         '400':
@@ -142,6 +167,8 @@ paths:
       summary: Получить комментарии к предложению
       description: Возвращает не более 50 последних комментариев по дате публикации, начиная с нового.
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Список комментариев.
           content:
@@ -158,8 +185,10 @@ paths:
     post:
       tags: [Comments]
       operationId: createOfferComment
+      security:
+        - bearerAuth: []
       summary: Добавить комментарий к предложению
-      description: Дата публикации определяется сервером. Автор задаётся полем author или необязательным токеном.
+      description: Дата публикации определяется сервером. Автор определяется по JWT.
       requestBody:
         required: true
         content:
@@ -167,6 +196,8 @@ paths:
             schema:
               $ref: '#/components/schemas/CommentCreate'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '201':
           description: Комментарий создан.
           content:
@@ -189,6 +220,8 @@ paths:
       summary: Получить премиальные предложения города
       description: Возвращает не более трёх премиальных предложений по дате публикации, начиная с нового.
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Премиальные предложения города.
           content:
@@ -206,7 +239,7 @@ paths:
       tags: [Users]
       operationId: registerUser
       summary: Зарегистрировать пользователя
-      description: Доступно любому клиенту на текущем этапе. Пароль сохраняется как хеш и никогда не возвращается.
+      description: Доступно только анонимным клиентам; авторизованный клиент получает 403. Пароль сохраняется как хеш и никогда не возвращается.
       requestBody:
         required: true
         content:
@@ -214,6 +247,10 @@ paths:
             schema:
               $ref: '#/components/schemas/UserRegister'
       responses:
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '400':
           $ref: '#/components/responses/BadRequest'
         '201':
@@ -227,7 +264,7 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationError'
 
-  /users/{userId}/avatar:
+  /users/avatar:
     post:
       tags: [Users]
       operationId: uploadAvatar
@@ -235,13 +272,6 @@ paths:
       description: Один JPG или PNG размером до 5 МиБ в поле avatar. Можно изменять только свой аватар.
       security:
         - bearerAuth: []
-      parameters:
-        - name: userId
-          in: path
-          required: true
-          schema:
-            type: string
-            pattern: '^[0-9a-fA-F]{24}$'
       requestBody:
         required: true
         content:
@@ -267,8 +297,6 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '413':
@@ -317,13 +345,15 @@ paths:
           $ref: '#/components/responses/Unauthorized'
 
   /favorites:
-    parameters:
-      - $ref: '#/components/parameters/UserId'
     get:
       tags: [Favorites]
       operationId: listFavorites
+      security:
+        - bearerAuth: []
       summary: Получить все избранные предложения
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '400':
           $ref: '#/components/responses/BadRequest'
         '404':
@@ -340,13 +370,16 @@ paths:
   /favorites/{offerId}:
     parameters:
       - $ref: '#/components/parameters/OfferId'
-      - $ref: '#/components/parameters/UserId'
     put:
       tags: [Favorites]
       operationId: addFavorite
+      security:
+        - bearerAuth: []
       summary: Добавить предложение в избранное
       description: Повторный запрос оставляет предложение в избранном.
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Предложение добавлено в избранное.
           content:
@@ -360,9 +393,13 @@ paths:
     delete:
       tags: [Favorites]
       operationId: removeFavorite
+      security:
+        - bearerAuth: []
       summary: Удалить предложение из избранного
       description: Повторный запрос оставляет предложение вне избранного.
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '204':
           description: Предложение удалено из избранного.
         '400':
@@ -375,16 +412,10 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: Токен из ответа POST /auth/login в заголовке Authorization.
+      bearerFormat: JWT
+      description: JWT (HS256) из ответа POST /auth/login в заголовке Authorization; действует 24 часа.
 
   parameters:
-    UserId:
-      name: userId
-      in: query
-      description: ObjectID существующего пользователя; обязателен без Bearer-токена.
-      schema:
-        type: string
-        pattern: '^[0-9a-fA-F]{24}$'
     OfferId:
       name: offerId
       in: path
@@ -557,7 +588,7 @@ components:
       properties:
         token:
           type: string
-          description: Bearer-токен для последующих запросов.
+          description: JWT для последующих запросов в заголовке Authorization (Bearer); действует 24 часа.
 
     OfferSummary:
       type: object
@@ -668,10 +699,6 @@ components:
         - amenities
         - coordinates
       properties:
-        author:
-          type: string
-          pattern: '^[0-9a-fA-F]{24}$'
-          description: ObjectID существующего автора; обязателен без Bearer-токена.
         title:
           type: string
           minLength: 10
@@ -801,10 +828,6 @@ components:
       additionalProperties: true
       required: [text, rating]
       properties:
-        author:
-          type: string
-          pattern: '^[0-9a-fA-F]{24}$'
-          description: ObjectID существующего автора; обязателен без Bearer-токена.
         text:
           type: string
           minLength: 5
