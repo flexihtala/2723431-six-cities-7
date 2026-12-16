@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {mkdtemp, readFile, readdir, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import test from 'node:test';
 import 'reflect-metadata';
 import {createContainer} from '../dist/container.js';
@@ -20,7 +23,12 @@ test('REST API handles resources, authorization, DTOs and exceptions', async (t)
   const logs = [];
   const connections = [];
   let failList = false;
-  const config = {port: 0, dbHost: '127.0.0.1', dbPort: 37017, dbName: 'http-test', salt: 'http-test-secret'};
+  let failAvatarUpdate = false;
+  let offerReads = 0;
+  let userReads = 0;
+  const uploadDirectory = await mkdtemp(join(tmpdir(), 'six-cities-uploads-'));
+  t.after(() => rm(uploadDirectory, {recursive: true, force: true}));
+  const config = {port: 0, dbHost: '127.0.0.1', dbPort: 37017, dbName: 'http-test', salt: 'http-test-secret', uploadDirectory};
 
   container.rebind(Component.Config).toConstantValue({get: (key) => config[key]});
   container.rebind(Component.Logger).toConstantValue({info() {}, error: (message) => logs.push(message)});
@@ -29,8 +37,15 @@ test('REST API handles resources, authorization, DTOs and exceptions', async (t)
     async disconnect() { connections.push('disconnected'); }
   });
   container.rebind(Component.UserModel).toConstantValue({
-    findById: (id) => ({exec: async () => users.get(id) ?? null}),
+    findById: (id) => ({exec: async () => { userReads++; return users.get(id) ?? null; }}),
     findOne: ({email}) => ({exec: async () => [...users.values()].find((user) => user.email === email) ?? null}),
+    findByIdAndUpdate: (id, {$set}) => ({exec: async () => {
+      if (failAvatarUpdate) { throw new Error('Avatar update failed'); }
+      const user = users.get(id);
+      if (!user) { return null; }
+      user.set($set);
+      return user;
+    }}),
     async create(dto) {
       const user = new UserModel(dto);
       users.set(user.id, user);
@@ -45,7 +60,7 @@ test('REST API handles resources, authorization, DTOs and exceptions', async (t)
       return [...offers.values()].slice(0, limit);
     },
     async findPremiumByCity(city) { return [...offers.values()].filter((offer) => offer.city === city && offer.isPremium).slice(0, 3); },
-    async findById(id) { return offers.get(id) ?? null; },
+    async findById(id) { offerReads++; return offers.get(id) ?? null; },
     async create(dto) {
       const offer = new OfferModel({...dto, rating: 0, commentCount: 0});
       offers.set(offer.id, offer);
@@ -279,5 +294,97 @@ test('REST API handles resources, authorization, DTOs and exceptions', async (t)
     assert.ok(logs.some((log) => log.startsWith('[Server]') && log.includes('Database connection password must stay private')));
     failList = false;
     assert.equal((await request('/offers')).status, 200);
+  });
+
+  await t.test('document middleware validates first and returns 404 for missing resources', async () => {
+    const missing = '000000000000000000000000';
+    const before = offerReads;
+    assert.equal((await request(`/offers/${missing}`, {method: 'PATCH', body: {price: 0}})).status, 422);
+    assert.equal((await request('/offers/bad')).status, 400);
+    assert.equal(offerReads, before);
+    const beforeUsers = userReads;
+    assert.equal((await request(`/offers/${missing}`, {method: 'PATCH', token, body: {price: 0}})).status, 422);
+    assert.equal((await request('/offers/bad', {token})).status, 400);
+    assert.equal(userReads, beforeUsers);
+    for (const method of ['GET', 'PATCH', 'DELETE']) {
+      assert.equal((await request(`/offers/${missing}`, {method, body: method === 'PATCH' ? {price: 500} : undefined})).status, 404);
+    }
+    for (const method of ['GET', 'POST']) {
+      assert.equal((await request(`/offers/${missing}/comments`, {method,
+        body: method === 'POST' ? {text: 'Valid comment', rating: 5, author: owner.id} : undefined})).status, 404);
+    }
+    for (const method of ['PUT', 'DELETE']) {
+      assert.equal((await request(`/favorites/${missing}`, {method, token})).status, 404);
+    }
+    assert.equal((await request(`/favorites?userId=${missing}`)).status, 404);
+    assert.equal((await request('/offers', {method: 'POST', body: {...sample, author: missing}})).status, 404);
+  });
+
+  await t.test('avatar upload saves unique files, updates the user and serves static bytes', async () => {
+    const jpeg = readFileSync('markup/img/avatar-max.jpg');
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jV1sAAAAASUVORK5CYII=', 'base64');
+    async function upload({data = jpeg, type = 'image/jpeg', field = 'avatar', userId = owner.id,
+      authToken = token, filename = 'untrusted.png', extraFile = false} = {}) {
+      const form = new FormData();
+      if (data !== null) { form.append(field, new Blob([data], {type}), filename); }
+      if (extraFile) { form.append(field, new Blob([jpeg], {type: 'image/jpeg'}), filename); }
+      return fetch(`${base}/users/${userId}/avatar`, {
+        method: 'POST', headers: authToken ? {Authorization: `Bearer ${authToken}`} : {}, body: form
+      });
+    }
+
+    const first = await upload();
+    assert.equal(first.status, 200);
+    const updated = await first.json();
+    assert.deepEqual(Object.keys(updated).sort(), ['avatar', 'email', 'id', 'name', 'type']);
+    assert.match(updated.avatar, /^\/uploads\/[\w-]{21}\.jpg$/);
+    assert.equal(users.get(owner.id).avatar, updated.avatar);
+    assert.deepEqual(await readFile(join(uploadDirectory, updated.avatar.split('/').pop())), jpeg);
+    const download = await fetch(new URL(updated.avatar, base));
+    assert.equal(download.status, 200);
+    assert.match(download.headers.get('Content-Type'), /^image\/jpeg/);
+    assert.deepEqual(Buffer.from(await download.arrayBuffer()), jpeg);
+    assert.equal((await request('/auth/status', {token})).body.avatar, updated.avatar);
+
+    const second = await upload({data: png, type: 'image/png', filename: 'same-name.jpg'});
+    assert.equal(second.status, 200);
+    const secondUser = await second.json();
+    assert.match(secondUser.avatar, /^\/uploads\/[\w-]{21}\.png$/);
+    assert.notEqual(secondUser.avatar, updated.avatar);
+    const secondDownload = await fetch(new URL(secondUser.avatar, base));
+    assert.equal(secondDownload.headers.get('Content-Type'), 'image/png');
+    assert.deepEqual(Buffer.from(await secondDownload.arrayBuffer()), png);
+
+    const saved = await readdir(uploadDirectory);
+    const beforeInvalidUploads = userReads;
+    assert.equal((await upload({authToken: ''})).status, 401);
+    assert.equal((await upload({authToken: otherToken})).status, 403);
+    assert.equal((await upload({userId: 'bad'})).status, 400);
+    assert.equal((await upload({type: 'image/gif'})).status, 415);
+    assert.equal((await upload({field: 'file'})).status, 400);
+    assert.equal((await upload({data: null})).status, 400);
+    assert.equal((await upload({extraFile: true})).status, 400);
+    assert.equal((await upload({data: Buffer.alloc(5 * 1024 * 1024 + 1)})).status, 413);
+    assert.equal((await request(`/users/${owner.id}/avatar`, {method: 'POST', token, body: {}})).status, 400);
+    assert.equal(userReads, beforeInvalidUploads);
+    assert.deepEqual(await readdir(uploadDirectory), saved);
+    const beforeFailure = saved;
+    failAvatarUpdate = true;
+    assert.equal((await upload()).status, 500);
+    failAvatarUpdate = false;
+    // Ошибки после записи также не должны оставлять файл на диске.
+    for (let attempt = 0; attempt < 20; attempt++) {
+      if ((await readdir(uploadDirectory)).length === beforeFailure.length) { break; }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.deepEqual(await readdir(uploadDirectory), beforeFailure);
+    const deletedId = '000000000000000000000000';
+    const deletedToken = container.get(Component.AuthService).createToken(deletedId);
+    assert.equal((await upload({userId: deletedId, authToken: deletedToken})).status, 401);
+    for (let attempt = 0; attempt < 20; attempt++) {
+      if ((await readdir(uploadDirectory)).length === saved.length) { break; }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.deepEqual(await readdir(uploadDirectory), saved);
   });
 });

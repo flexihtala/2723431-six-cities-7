@@ -22,7 +22,7 @@ export class AuthController extends Controller {
     @inject(Component.UserService) private readonly users: UserService,
     @inject(Component.AuthService) private readonly auth: AuthService
   ) {
-    super(logger);
+    super(logger, users);
     this.addRoute({path: '/login', method: HttpMethod.Post, handler: this.create, middlewares: [new ValidateDtoMiddleware(LoginDto)]});
     this.addRoute({path: '/status', method: HttpMethod.Get, handler: this.show});
   }

@@ -1,0 +1,43 @@
+@baseUrl = http://localhost:4000/api/v1
+
+### Регистрация пользователя
+# @name register
+POST {{baseUrl}}/users
+Content-Type: application/json
+
+{
+  "name": "Alex",
+  "email": "alex@example.com",
+  "password": "secret123",
+  "type": "ordinary"
+}
+
+### Вход
+# @name login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "alex@example.com",
+  "password": "secret123"
+}
+
+### Загрузка аватара (JPG или PNG, до 5 МиБ)
+# @name uploadAvatar
+POST {{baseUrl}}/users/{{register.response.body.$.id}}/avatar
+Authorization: Bearer {{login.response.body.$.token}}
+Content-Type: multipart/form-data; boundary=AvatarBoundary
+
+--AvatarBoundary
+Content-Disposition: form-data; name="avatar"; filename="avatar.jpg"
+Content-Type: image/jpeg
+
+< ./markup/img/avatar-max.jpg
+--AvatarBoundary--
+
+### Получение сохранённого изображения по URL из ответа
+GET http://localhost:4000{{uploadAvatar.response.body.$.avatar}}
+
+### Проверка сохранённого аватара в профиле
+GET {{baseUrl}}/auth/status
+Authorization: Bearer {{login.response.body.$.token}}

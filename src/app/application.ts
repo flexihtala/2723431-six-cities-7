@@ -1,5 +1,6 @@
 import {Server} from 'node:http';
 import {fileURLToPath} from 'node:url';
+import {resolve as resolvePath} from 'node:path';
 import express, {Express} from 'express';
 import {StatusCodes} from 'http-status-codes';
 import {inject, injectable} from 'inversify';
@@ -34,6 +35,7 @@ export class Application {
   public initMiddleware(): void {
     this.app.use(express.json());
     this.app.use('/images', express.static(fileURLToPath(new URL('../../markup/img', import.meta.url))));
+    this.app.use('/uploads', express.static(resolvePath(this.config.get('uploadDirectory'))));
     this.app.use(authenticate(this.auth));
   }
 

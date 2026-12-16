@@ -4,6 +4,7 @@ export interface AppConfig {
   dbPort: number;
   dbName: string;
   salt: string;
+  uploadDirectory: string;
 }
 
 export interface Config {

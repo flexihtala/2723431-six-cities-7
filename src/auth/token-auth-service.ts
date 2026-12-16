@@ -21,6 +21,11 @@ export class TokenAuthService implements AuthService {
   }
 
   public async authenticate(token: string): Promise<UserDocument | null> {
+    const userId = this.verifyToken(token);
+    return userId ? this.users.findById(userId) : null;
+  }
+
+  public verifyToken(token: string): string | null {
     const parts = token.split('.');
     if (parts.length !== 3) {
       return null;
@@ -35,7 +40,7 @@ export class TokenAuthService implements AuthService {
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
       return null;
     }
-    return this.users.findById(userId);
+    return userId;
   }
 
   private sign(payload: string): Buffer {

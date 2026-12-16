@@ -6,7 +6,7 @@ info:
     REST API сервиса предложений по аренде жилья в шести городах.
     На текущем учебном этапе операции доступны без авторизации. Для создания предложения или
     комментария передайте ObjectID пользователя в author (либо Bearer-токен). Для избранного
-    передайте userId в query (либо Bearer-токен). Проверка состояния пользователя требует токен.
+    передайте userId в query (либо Bearer-токен). Проверка состояния пользователя и загрузка аватара требуют токен.
   contact:
     name: HTML Academy
     url: https://htmlacademy.ru
@@ -227,6 +227,55 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationError'
 
+  /users/{userId}/avatar:
+    post:
+      tags: [Users]
+      operationId: uploadAvatar
+      summary: Загрузить аватар пользователя
+      description: Один JPG или PNG размером до 5 МиБ в поле avatar. Можно изменять только свой аватар.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9a-fA-F]{24}$'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [avatar]
+              properties:
+                avatar:
+                  type: string
+                  format: binary
+            encoding:
+              avatar:
+                contentType: image/jpeg, image/png
+      responses:
+        '200':
+          description: Аватар сохранён. Поле avatar содержит URL для получения изображения через GET /uploads/{filename} от корня сервера.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPublic'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          description: Размер файла превышает 5 МиБ.
+        '415':
+          description: Допустимы только image/jpeg и image/png.
+
   /auth/login:
     post:
       tags: [Auth]
@@ -372,7 +421,7 @@ components:
           schema:
             $ref: '#/components/schemas/ApiError'
     NotFound:
-      description: Предложение не найдено.
+      description: Документ не найден.
       content:
         application/json:
           schema:
