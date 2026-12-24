@@ -135,6 +135,52 @@ test('REST API handles resources, authorization, DTOs and exceptions', async (t)
   let otherToken;
   let offer;
 
+  await t.test('global CORS handles preflight before authorization and applies to errors and static files', async () => {
+    const origin = 'http://localhost:5173';
+    const before = userReads + offerReads;
+    for (const [path, method] of [['/offers', 'POST'], ['/offers/bad', 'PATCH'],
+      ['/favorites/bad', 'PUT'], ['/users/avatar', 'POST']]) {
+      const preflight = await fetch(`${base}${path}`, {method: 'OPTIONS', headers: {
+        Origin: origin,
+        Authorization: 'Bearer invalid',
+        'Access-Control-Request-Method': method,
+        'Access-Control-Request-Headers': 'authorization,content-type'
+      }});
+      assert.equal(preflight.status, 204);
+      assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), '*');
+      assert.ok(preflight.headers.get('Access-Control-Allow-Methods').split(',').includes(method));
+      assert.equal(preflight.headers.get('Access-Control-Allow-Headers'), 'authorization,content-type');
+      assert.equal(await preflight.text(), '');
+    }
+    assert.equal(userReads + offerReads, before);
+    for (const path of ['/offers', '/favorites', '/missing']) {
+      const response = await fetch(`${base}${path}`, {headers: {Origin: origin}});
+      assert.equal(response.headers.get('Access-Control-Allow-Origin'), '*');
+      assert.equal(response.headers.get('Access-Control-Expose-Headers'), 'Location');
+      await response.text();
+    }
+    const invalid = await fetch(`${base}/offers`, {headers: {Origin: origin, Authorization: 'Bearer invalid'}});
+    assert.equal(invalid.status, 401);
+    assert.equal(invalid.headers.get('Access-Control-Allow-Origin'), '*');
+    await invalid.text();
+    const image = await fetch(new URL('/images/avatar.svg', base), {headers: {Origin: origin}});
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get('Access-Control-Allow-Origin'), '*');
+    await image.arrayBuffer();
+  });
+
+  await t.test('all private routes reject anonymous requests before validation or database reads', async () => {
+    const before = userReads + offerReads;
+    for (const [path, method] of [['/offers', 'POST'], ['/offers/bad', 'PATCH'],
+      ['/offers/bad', 'DELETE'], ['/offers/bad/comments', 'POST'], ['/favorites', 'GET'],
+      ['/favorites/bad', 'PUT'], ['/favorites/bad', 'DELETE'], ['/users/avatar', 'POST'], ['/auth/status', 'GET']]) {
+      assert.equal((await request(path, {method})).status, 401, `${method} ${path}`);
+    }
+    assert.equal(userReads + offerReads, before);
+    assert.equal((await request('/offers')).status, 200);
+    assert.equal((await request('/offers/premium/Paris')).status, 200);
+  });
+
   await t.test('registration and authentication never expose password hashes', async () => {
     const registered = await request('/users', {method: 'POST', body: {...sample.author, _id: 'forged'}});
     assert.equal(registered.status, 201);
@@ -182,6 +228,10 @@ test('REST API handles resources, authorization, DTOs and exceptions', async (t)
     otherToken = (await request('/auth/login', {method: 'POST', body: {...credentials, email: 'other@example.com'}})).body.token;
     assert.equal((await request('/auth/login', {method: 'POST', body: {...credentials, email: 'missing@example.com'}})).status, 401);
     assert.equal((await request('/auth/login', {method: 'POST', body: {...credentials, password: ''}})).status, 422);
+    const {avatar: _avatar, ...withoutAvatar} = sample.author;
+    const defaultAvatarUser = await request('/users', {method: 'POST', body: {...withoutAvatar, email: 'default@example.com'}});
+    assert.equal(defaultAvatarUser.status, 201);
+    assert.equal(defaultAvatarUser.body.avatar, '/images/avatar.svg');
   });
 
   await t.test('offer creation requires a token and always uses its user as author', async () => {

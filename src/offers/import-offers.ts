@@ -21,16 +21,19 @@ export class OfferImporter {
   public async import(filepath: string, uri: string): Promise<number> {
     await access(filepath);
     await this.database.connect(uri);
-    const lines = createInterface({input: createReadStream(filepath), crlfDelay: Infinity});
+    const input = createReadStream(filepath);
+    const lines = createInterface({input, crlfDelay: Infinity});
     let count = 0;
+    let lineNumber = 0;
 
     try {
       for await (const line of lines) {
+        lineNumber++;
         if (!line.trim()) {
           continue;
         }
 
-        const offer = parseOffer(line);
+        const offer = this.parseLine(line, lineNumber);
         const user = await this.users.findByEmail(offer.author.email) ?? await this.users.create(offer.author);
         await this.offers.create({
           title: offer.title,
@@ -54,7 +57,16 @@ export class OfferImporter {
       return count;
     } finally {
       lines.close();
+      input.destroy();
       await this.database.disconnect();
+    }
+  }
+
+  private parseLine(line: string, lineNumber: number): ReturnType<typeof parseOffer> {
+    try {
+      return parseOffer(line);
+    } catch (error) {
+      throw new Error(`Строка ${lineNumber}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 }
