@@ -12,6 +12,7 @@
     "start": "npm run build && node ./dist/main.js",
     "build": "npm run clean && npm run compile",
     "lint": "eslint src/ --ext .ts",
+    "test": "npm run compile --silent && node --test tests/config.integration.mjs tests/cli.integration.mjs tests/http.integration.mjs",
     "test:services": "npm run compile --silent && node --test tests/services.integration.mjs",
     "test:http": "npm run compile --silent && node --test tests/http.integration.mjs",
     "compile": "tsc -p tsconfig.json",
@@ -23,6 +24,7 @@
   },
   "devDependencies": {
     "@types/convict": "^6.1.6",
+    "@types/cors": "^2.8.19",
     "@types/express": "^4.17.25",
     "@types/mime-types": "^3.0.1",
     "@types/multer": "^2.3.0",
@@ -39,7 +41,7 @@
   },
   "type": "module",
   "engines": {
-    "node": "^18.0.0",
+    "node": ">=18.0.0",
     "npm": ">=8"
   },
   "dependencies": {
@@ -48,6 +50,7 @@
     "class-validator": "^0.15.1",
     "convict": "^6.2.5",
     "convict-format-with-validator": "^6.2.0",
+    "cors": "^2.8.6",
     "dotenv": "^16.6.1",
     "express": "^4.22.3",
     "express-async-handler": "^1.2.0",

@@ -38,7 +38,7 @@ export class ConvictConfig implements Config {
       dbPort: {
         doc: 'Порт сервера MongoDB',
         format: 'app-port',
-        default: 27017,
+        default: null,
         env: 'DB_PORT'
       },
       dbName: {
@@ -48,7 +48,7 @@ export class ConvictConfig implements Config {
             throw new Error('DB_NAME должна быть непустым именем базы данных MongoDB');
           }
         },
-        default: 'six-cities',
+        default: null,
         env: 'DB_NAME'
       },
       uploadDirectory: {

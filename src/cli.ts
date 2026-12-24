@@ -1,6 +1,8 @@
 import {readFileSync} from 'node:fs';
 import chalk from 'chalk';
 import {createContainer} from './container.js';
+import {Config} from './config/config.interface.js';
+import {getDatabaseUri} from './config/database-uri.js';
 import {OfferImporter} from './offers/import-offers.js';
 import {Component} from './types/component.enum.js';
 import {generateOffers} from './offers/generate-offers.js';
@@ -9,7 +11,7 @@ function showHelp(): void {
   console.log(chalk.cyan('Программа для подготовки данных сервиса «Шесть городов»'));
   console.log(`${chalk.yellow('--help')}              Показать справку`);
   console.log(`${chalk.yellow('--version')}           Показать версию приложения`);
-  console.log(`${chalk.yellow('--import <filepath> <mongodb-uri>')} Импортировать предложения из TSV в MongoDB`);
+  console.log(`${chalk.yellow('--import <filepath> [mongodb-uri]')} Импортировать TSV в MongoDB (по умолчанию из .env)`);
   console.log(`${chalk.yellow('--generate <n> <filepath> <url>')} Сгенерировать предложения в TSV`);
 }
 
@@ -27,12 +29,14 @@ export async function runCLI(args: string[]): Promise<void> {
       break;
     case '--import': {
       const [filepath, uri] = parameters;
-      if (!filepath || !uri || !/^mongodb(\+srv)?:\/\//.test(uri)) {
-        console.error(chalk.red('Укажите TSV-файл и MongoDB URI: --import <filepath> <mongodb-uri>'));
+      if (!filepath || (uri !== undefined && !/^mongodb(\+srv)?:\/\//.test(uri))) {
+        console.error(chalk.red('Укажите TSV-файл: --import <filepath> [mongodb-uri]'));
         process.exitCode = 1;
         return;
       }
-      await createContainer().get<OfferImporter>(Component.OfferImporter).import(filepath, uri);
+      const container = createContainer();
+      const databaseUri = uri ?? getDatabaseUri(container.get<Config>(Component.Config));
+      await container.get<OfferImporter>(Component.OfferImporter).import(filepath, databaseUri);
       break;
     }
     case '--generate': {
