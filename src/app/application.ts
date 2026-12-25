@@ -2,12 +2,13 @@ import {Server} from 'node:http';
 import {fileURLToPath} from 'node:url';
 import {resolve as resolvePath} from 'node:path';
 import express, {Express} from 'express';
+import cors from 'cors';
 import {StatusCodes} from 'http-status-codes';
 import {inject, injectable} from 'inversify';
 import {authenticate} from '../auth/auth.middleware.js';
 import {AuthService} from '../auth/auth-service.interface.js';
 import {Config} from '../config/config.interface.js';
-import {getDatabaseUri} from '../config/convict.config.js';
+import {getDatabaseUri} from '../config/database-uri.js';
 import {DatabaseClient} from '../database/database-client.interface.js';
 import {Logger} from '../logger/logger.interface.js';
 import {ControllerInterface} from '../rest/controller.interface.js';
@@ -34,6 +35,7 @@ export class Application {
   ) {}
 
   public initMiddleware(): void {
+    this.app.use(cors({exposedHeaders: ['Location']}));
     this.app.use(express.json());
     this.app.use('/images', express.static(fileURLToPath(new URL('../../markup/img', import.meta.url))));
     this.app.use('/uploads', express.static(resolvePath(this.config.get('uploadDirectory'))));
@@ -56,9 +58,7 @@ export class Application {
   }
 
   public async init(): Promise<Server> {
-    await this.database.connect(getDatabaseUri({
-      dbHost: this.config.get('dbHost'), dbPort: this.config.get('dbPort'), dbName: this.config.get('dbName')
-    }));
+    await this.database.connect(getDatabaseUri(this.config));
     try {
       this.initMiddleware();
       this.initControllers();

@@ -1,8 +1,10 @@
 import {inject, injectable} from 'inversify';
 import {isValidObjectId, Model} from 'mongoose';
+import {StatusCodes} from 'http-status-codes';
 import {OfferEntity} from '../offers/offer.model.js';
 import {OfferDocument} from '../offers/offer-service.interface.js';
 import {Component} from '../types/component.enum.js';
+import {HttpError} from '../rest/http-error.js';
 import {FavoriteDocument, FavoriteService} from './favorite-service.interface.js';
 import {CreateFavoriteDto} from './dto/create-favorite.dto.js';
 import {FavoriteEntity} from './favorite.model.js';
@@ -33,7 +35,7 @@ export class MongooseFavoriteService implements FavoriteService {
 
   public async add(dto: CreateFavoriteDto): Promise<FavoriteDocument> {
     if (!await this.offers.exists({_id: dto.offer})) {
-      throw new Error('Предложение не найдено');
+      throw new HttpError(StatusCodes.NOT_FOUND, 'Предложение не найдено');
     }
     return this.favorites.findOneAndUpdate(dto, {$setOnInsert: dto}, {upsert: true, returnDocument: 'after'}).orFail().exec();
   }
