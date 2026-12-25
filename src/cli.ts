@@ -4,12 +4,13 @@ import {createContainer} from './container.js';
 import {OfferImporter} from './offers/import-offers.js';
 import {Component} from './types/component.enum.js';
 import {generateOffers} from './offers/generate-offers.js';
+import {loadDatabaseUri} from './config/convict.config.js';
 
 function showHelp(): void {
   console.log(chalk.cyan('Программа для подготовки данных сервиса «Шесть городов»'));
   console.log(`${chalk.yellow('--help')}              Показать справку`);
   console.log(`${chalk.yellow('--version')}           Показать версию приложения`);
-  console.log(`${chalk.yellow('--import <filepath> <mongodb-uri>')} Импортировать предложения из TSV в MongoDB`);
+  console.log(`${chalk.yellow('--import <filepath>')} Импортировать предложения из TSV в MongoDB (DB_HOST, DB_PORT, DB_NAME)`);
   console.log(`${chalk.yellow('--generate <n> <filepath> <url>')} Сгенерировать предложения в TSV`);
 }
 
@@ -26,13 +27,13 @@ export async function runCLI(args: string[]): Promise<void> {
       showVersion();
       break;
     case '--import': {
-      const [filepath, uri] = parameters;
-      if (!filepath || !uri || !/^mongodb(\+srv)?:\/\//.test(uri)) {
-        console.error(chalk.red('Укажите TSV-файл и MongoDB URI: --import <filepath> <mongodb-uri>'));
+      const [filepath] = parameters;
+      if (!filepath || parameters.length !== 1) {
+        console.error(chalk.red('Укажите TSV-файл: --import <filepath>'));
         process.exitCode = 1;
         return;
       }
-      await createContainer().get<OfferImporter>(Component.OfferImporter).import(filepath, uri);
+      await createContainer().get<OfferImporter>(Component.OfferImporter).import(filepath, loadDatabaseUri());
       break;
     }
     case '--generate': {
@@ -43,7 +44,7 @@ export async function runCLI(args: string[]): Promise<void> {
         process.exitCode = 1;
         return;
       }
-      generateOffers(count, outputPath, url);
+      await generateOffers(count, outputPath, url);
       break;
     }
     case '--help':

@@ -63,7 +63,7 @@ paths:
       security:
         - bearerAuth: []
       summary: Создать предложение
-      description: Автор определяется по JWT. Рейтинг и количество комментариев рассчитывает сервер, а избранное ведётся отдельно для каждого пользователя.
+      description: Автор определяется по JWT. Рейтинг и isFavorite обязательны; избранное относится к текущему пользователю. Количество комментариев рассчитывает сервер.
       requestBody:
         required: true
         content:
@@ -269,7 +269,7 @@ paths:
       tags: [Users]
       operationId: uploadAvatar
       summary: Загрузить аватар пользователя
-      description: Один JPG или PNG размером до 5 МиБ в поле avatar. Можно изменять только свой аватар.
+      description: Один декодируемый JPG или PNG до 5 МиБ и 16 мегапикселей в поле avatar. MIME должен совпадать с содержимым. Можно изменять только свой аватар.
       security:
         - bearerAuth: []
       requestBody:
@@ -506,7 +506,8 @@ components:
         - Fridge
     Coordinates:
       type: object
-      additionalProperties: false
+      description: Неизвестные поля координат отбрасываются.
+      additionalProperties: true
       required: [latitude, longitude]
       properties:
         latitude:
@@ -558,8 +559,8 @@ components:
           format: email
         avatar:
           type: string
-          pattern: '\.[jJ][pP][gG]$|\.[pP][nN][gG]$'
-          description: Необязательная ссылка на изображение JPG или PNG.
+          pattern: '^/(images|uploads)/[\w.-]+\.([jJ][pP][gG]|[pP][nN][gG])([?#].*)?$'
+          description: Необязательный путь к существующему локальному JPG/PNG из /images или /uploads. Содержимое файла проверяется. Внешние URL не принимаются; новый файл загружается после регистрации через /users/avatar.
         password:
           type: string
           minLength: 6
@@ -610,7 +611,7 @@ components:
           pattern: '^[0-9a-fA-F]{24}$'
           readOnly: true
         price:
-          type: integer
+          type: number
           minimum: 100
           maximum: 100000
         title:
@@ -631,16 +632,16 @@ components:
         previewImage:
           type: string
           format: uri
+          pattern: '^[hH][tT][tT][pP][sS]?://'
         isPremium:
           type: boolean
         rating:
           type: number
           format: float
-          minimum: 0
+          minimum: 1
           maximum: 5
           multipleOf: 0.1
-          description: Средняя оценка комментариев, округлённая до одного знака; 0 при отсутствии комментариев.
-          readOnly: true
+          description: Переданный рейтинг; после добавления комментария — средняя оценка комментариев с одним знаком после запятой.
         commentCount:
           type: integer
           minimum: 0
@@ -662,6 +663,7 @@ components:
               items:
                 type: string
                 format: uri
+                pattern: '^[hH][tT][tT][pP][sS]?://'
             rooms:
               type: integer
               minimum: 1
@@ -692,6 +694,8 @@ components:
         - previewImage
         - images
         - isPremium
+        - isFavorite
+        - rating
         - housingType
         - rooms
         - guests
@@ -715,6 +719,7 @@ components:
         previewImage:
           type: string
           format: uri
+          pattern: '^[hH][tT][tT][pP][sS]?://'
         images:
           type: array
           minItems: 6
@@ -722,8 +727,17 @@ components:
           items:
             type: string
             format: uri
+            pattern: '^[hH][tT][tT][pP][sS]?://'
         isPremium:
           type: boolean
+        isFavorite:
+          type: boolean
+          description: Избранное текущего пользователя.
+        rating:
+          type: number
+          minimum: 1
+          maximum: 5
+          multipleOf: 0.1
         housingType:
           $ref: '#/components/schemas/HousingType'
         rooms:
@@ -735,7 +749,7 @@ components:
           minimum: 1
           maximum: 10
         price:
-          type: integer
+          type: number
           minimum: 100
           maximum: 100000
         amenities:
@@ -751,7 +765,23 @@ components:
       type: object
       additionalProperties: true
       minProperties: 1
-      description: Частичное обновление полей предложения. Автор, рейтинг и количество комментариев не изменяются этим запросом.
+      anyOf:
+        - required: [title]
+        - required: [description]
+        - required: [publicationDate]
+        - required: [city]
+        - required: [previewImage]
+        - required: [images]
+        - required: [isPremium]
+        - required: [isFavorite]
+        - required: [rating]
+        - required: [housingType]
+        - required: [rooms]
+        - required: [guests]
+        - required: [price]
+        - required: [amenities]
+        - required: [coordinates]
+      description: Частичное обновление предложения; isFavorite меняет избранное текущего пользователя. Автор и количество комментариев определяются сервером.
       properties:
         title:
           type: string
@@ -769,6 +799,7 @@ components:
         previewImage:
           type: string
           format: uri
+          pattern: '^[hH][tT][tT][pP][sS]?://'
         images:
           type: array
           minItems: 6
@@ -776,8 +807,17 @@ components:
           items:
             type: string
             format: uri
+            pattern: '^[hH][tT][tT][pP][sS]?://'
         isPremium:
           type: boolean
+        isFavorite:
+          type: boolean
+          description: Избранное текущего пользователя.
+        rating:
+          type: number
+          minimum: 1
+          maximum: 5
+          multipleOf: 0.1
         housingType:
           $ref: '#/components/schemas/HousingType'
         rooms:
@@ -789,7 +829,7 @@ components:
           minimum: 1
           maximum: 10
         price:
-          type: integer
+          type: number
           minimum: 100
           maximum: 100000
         amenities:
@@ -818,7 +858,7 @@ components:
           type: string
           format: date-time
         rating:
-          type: integer
+          type: number
           minimum: 1
           maximum: 5
         author:
@@ -833,6 +873,6 @@ components:
           minLength: 5
           maxLength: 1024
         rating:
-          type: integer
+          type: number
           minimum: 1
           maximum: 5
